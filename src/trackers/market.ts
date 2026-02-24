@@ -2,10 +2,12 @@ import { config } from "../config.js";
 import { fetchWithRetry } from "../utils/fetch-retry.js";
 import { coingeckoLimiter, defillamaLimiter } from "../utils/rate-limiter.js";
 import {
+  newBatchId,
   insertMarketTvl,
   insertMarketPrice,
   insertDexVolume,
   getLatestTvl,
+  getLatestSolanaTvl,
   getLatestPrices,
   getLatestDexVolumes,
   type MarketTvlRow,
@@ -58,7 +60,7 @@ async function fetchChainTvls(): Promise<DefiLlamaChainTvl[]> {
 
 interface DefiLlamaDexVolume {
   name: string;
-  totalVolume24h: number | null;
+  total24h: number | null;
   change_1d: number | null;
   chains: string[];
 }
@@ -140,7 +142,7 @@ async function fetchFearGreedIndex(): Promise<FearGreedData | null> {
 
 // --- Scan orchestration ---
 
-async function scanTvl(): Promise<void> {
+async function scanTvl(batchId: string): Promise<void> {
   console.log("[market] Fetching TVL data...");
   const protocols = await fetchDefiLlamaProtocols();
 
@@ -154,20 +156,22 @@ async function scanTvl(): Promise<void> {
   }
 
   for (const protocol of combined.values()) {
-    const chain = protocol.chains?.includes("Solana") ? "Solana" : protocol.chain ?? "Multi";
+    const chain = protocol.chain || protocol.chains?.[0] || "Multi";
+    const chainsStr = protocol.chains?.join(",") ?? chain;
     insertMarketTvl({
       protocol: protocol.name,
       chain,
+      chains: chainsStr,
       tvl: protocol.tvl ?? 0,
       change_1d: protocol.change_1d ?? null,
       change_7d: protocol.change_7d ?? null,
-    });
+    }, batchId);
   }
 
   console.log(`[market] Stored TVL for ${combined.size} protocols`);
 }
 
-async function scanPrices(): Promise<void> {
+async function scanPrices(batchId: string): Promise<void> {
   console.log("[market] Fetching price data...");
   const markets = await fetchCoinGeckoMarkets(1);
 
@@ -179,21 +183,21 @@ async function scanPrices(): Promise<void> {
       market_cap: coin.market_cap,
       volume_24h: coin.total_volume,
       price_change_24h: coin.price_change_percentage_24h,
-    });
+    }, batchId);
   }
 
   console.log(`[market] Stored prices for ${markets.length} coins`);
 }
 
-async function scanDexVolumes(): Promise<void> {
+async function scanDexVolumes(batchId: string): Promise<void> {
   console.log("[market] Fetching DEX volumes...");
   const dexes = await fetchDexVolumes();
 
   // Focus on top DEXes and Solana DEXes
   const solanaDexes = dexes.filter((d) => d.chains?.includes("Solana"));
   const topDexes = dexes
-    .filter((d) => d.totalVolume24h != null)
-    .sort((a, b) => (b.totalVolume24h ?? 0) - (a.totalVolume24h ?? 0))
+    .filter((d) => d.total24h != null)
+    .sort((a, b) => (b.total24h ?? 0) - (a.total24h ?? 0))
     .slice(0, 30);
 
   const combined = new Map<string, DefiLlamaDexVolume>();
@@ -202,13 +206,13 @@ async function scanDexVolumes(): Promise<void> {
   }
 
   for (const dex of combined.values()) {
-    if (dex.totalVolume24h == null) continue;
+    if (dex.total24h == null) continue;
     const chain = dex.chains?.includes("Solana") ? "Solana" : dex.chains?.[0] ?? "Multi";
     insertDexVolume({
       protocol: dex.name,
       chain,
-      volume_24h: dex.totalVolume24h,
-    });
+      volume_24h: dex.total24h,
+    }, batchId);
   }
 
   console.log(`[market] Stored volumes for ${combined.size} DEXes`);
@@ -228,6 +232,7 @@ export interface MarketReport {
 
 export async function runMarketScan(): Promise<MarketReport> {
   console.log("[market] Starting market scan...");
+  const batchId = newBatchId();
 
   // Run scans concurrently where possible
   const [fearGreed, chainTvls] = await Promise.all([
@@ -236,7 +241,7 @@ export async function runMarketScan(): Promise<MarketReport> {
   ]);
 
   // These write to DB so run them; errors in one shouldn't stop others
-  const scanResults = await Promise.allSettled([scanTvl(), scanPrices(), scanDexVolumes()]);
+  const scanResults = await Promise.allSettled([scanTvl(batchId), scanPrices(batchId), scanDexVolumes(batchId)]);
 
   for (const result of scanResults) {
     if (result.status === "rejected") {
@@ -252,8 +257,8 @@ function generateMarketReport(
   chainTvls: DefiLlamaChainTvl[],
 ): MarketReport {
   const allTvl = getLatestTvl();
-  const solanaEcoTvl = allTvl.filter((t) => t.chain === "Solana");
-  const topTvlProtocols = allTvl.slice(0, 20);
+  const solanaEcoTvl = getLatestSolanaTvl().slice(0, 20);
+  const topTvlProtocols = allTvl.filter((t) => t.tvl > 0).slice(0, 20);
   const topCoins = getLatestPrices().slice(0, 30);
   const dexVolumes = getLatestDexVolumes().slice(0, 20);
 

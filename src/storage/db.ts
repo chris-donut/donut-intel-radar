@@ -56,6 +56,7 @@ function initTables(db: Database): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       protocol TEXT NOT NULL,
       chain TEXT,
+      chains TEXT,
       tvl REAL NOT NULL,
       change_1d REAL,
       change_7d REAL,
@@ -81,6 +82,22 @@ function initTables(db: Database): void {
       fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS ct_tweets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      handle TEXT NOT NULL,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      sentiment TEXT,
+      topics TEXT,
+      likes INTEGER NOT NULL DEFAULT 0,
+      retweets INTEGER NOT NULL DEFAULT 0,
+      replies INTEGER NOT NULL DEFAULT 0,
+      tweet_url TEXT,
+      tweeted_at TEXT NOT NULL,
+      fetched_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(handle, text, tweeted_at)
+    );
+
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       type TEXT NOT NULL,
@@ -93,6 +110,8 @@ function initTables(db: Database): void {
     CREATE INDEX IF NOT EXISTS idx_github_commits_org_repo ON github_commits(org, repo);
     CREATE INDEX IF NOT EXISTS idx_market_tvl_fetched ON market_tvl(fetched_at);
     CREATE INDEX IF NOT EXISTS idx_market_prices_fetched ON market_prices(fetched_at);
+    CREATE INDEX IF NOT EXISTS idx_ct_tweets_handle ON ct_tweets(handle);
+    CREATE INDEX IF NOT EXISTS idx_ct_tweets_fetched ON ct_tweets(fetched_at);
   `);
 }
 
@@ -155,21 +174,27 @@ export function insertGitHubRelease(row: GitHubReleaseRow): void {
 
 // --- Market data helpers ---
 
+// Generate a batch ID that all inserts from one scan share
+export function newBatchId(): string {
+  return new Date().toISOString();
+}
+
 export interface MarketTvlRow {
   protocol: string;
   chain: string | null;
+  chains: string | null;
   tvl: number;
   change_1d: number | null;
   change_7d: number | null;
 }
 
-export function insertMarketTvl(row: MarketTvlRow): void {
+export function insertMarketTvl(row: MarketTvlRow, batchId: string): void {
   getDb()
     .prepare(
-      `INSERT INTO market_tvl (protocol, chain, tvl, change_1d, change_7d)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO market_tvl (protocol, chain, chains, tvl, change_1d, change_7d, fetched_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(row.protocol, row.chain, row.tvl, row.change_1d, row.change_7d);
+    .run(row.protocol, row.chain, row.chains, row.tvl, row.change_1d, row.change_7d, batchId);
 }
 
 export interface MarketPriceRow {
@@ -181,13 +206,13 @@ export interface MarketPriceRow {
   price_change_24h: number | null;
 }
 
-export function insertMarketPrice(row: MarketPriceRow): void {
+export function insertMarketPrice(row: MarketPriceRow, batchId: string): void {
   getDb()
     .prepare(
-      `INSERT INTO market_prices (coin_id, symbol, price_usd, market_cap, volume_24h, price_change_24h)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO market_prices (coin_id, symbol, price_usd, market_cap, volume_24h, price_change_24h, fetched_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(row.coin_id, row.symbol, row.price_usd, row.market_cap, row.volume_24h, row.price_change_24h);
+    .run(row.coin_id, row.symbol, row.price_usd, row.market_cap, row.volume_24h, row.price_change_24h, batchId);
 }
 
 export interface DexVolumeRow {
@@ -196,13 +221,13 @@ export interface DexVolumeRow {
   volume_24h: number;
 }
 
-export function insertDexVolume(row: DexVolumeRow): void {
+export function insertDexVolume(row: DexVolumeRow, batchId: string): void {
   getDb()
     .prepare(
-      `INSERT INTO dex_volumes (protocol, chain, volume_24h)
-       VALUES (?, ?, ?)`,
+      `INSERT INTO dex_volumes (protocol, chain, volume_24h, fetched_at)
+       VALUES (?, ?, ?, ?)`,
     )
-    .run(row.protocol, row.chain, row.volume_24h);
+    .run(row.protocol, row.chain, row.volume_24h, batchId);
 }
 
 export function insertReport(type: string, title: string, filepath: string): void {
@@ -261,9 +286,21 @@ export function getRecentReleases(org: string, sinceDays: number = 30): GitHubRe
 export function getLatestTvl(): MarketTvlRow[] {
   return getDb()
     .prepare(
-      `SELECT protocol, chain, tvl, change_1d, change_7d
+      `SELECT protocol, chain, chains, tvl, change_1d, change_7d
        FROM market_tvl
        WHERE fetched_at = (SELECT MAX(fetched_at) FROM market_tvl)
+       ORDER BY tvl DESC`,
+    )
+    .all() as MarketTvlRow[];
+}
+
+export function getLatestSolanaTvl(): MarketTvlRow[] {
+  return getDb()
+    .prepare(
+      `SELECT protocol, chain, chains, tvl, change_1d, change_7d
+       FROM market_tvl
+       WHERE fetched_at = (SELECT MAX(fetched_at) FROM market_tvl)
+         AND chains LIKE '%Solana%' AND tvl > 0
        ORDER BY tvl DESC`,
     )
     .all() as MarketTvlRow[];
@@ -289,6 +326,52 @@ export function getLatestDexVolumes(): DexVolumeRow[] {
        ORDER BY volume_24h DESC`,
     )
     .all() as DexVolumeRow[];
+}
+
+// --- CT tweet helpers ---
+
+export interface CTTweetRow {
+  handle: string;
+  name: string;
+  text: string;
+  sentiment: string | null;
+  topics: string | null;
+  likes: number;
+  retweets: number;
+  replies: number;
+  tweet_url: string | null;
+  tweeted_at: string;
+}
+
+export function insertCTTweet(row: CTTweetRow): void {
+  getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO ct_tweets (handle, name, text, sentiment, topics, likes, retweets, replies, tweet_url, tweeted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(row.handle, row.name, row.text, row.sentiment, row.topics, row.likes, row.retweets, row.replies, row.tweet_url, row.tweeted_at);
+}
+
+export function getRecentTweets(sinceDays: number = 1): CTTweetRow[] {
+  return getDb()
+    .prepare(
+      `SELECT handle, name, text, sentiment, topics, likes, retweets, replies, tweet_url, tweeted_at
+       FROM ct_tweets
+       WHERE fetched_at >= datetime('now', ?)
+       ORDER BY tweeted_at DESC`,
+    )
+    .all(`-${sinceDays} days`) as CTTweetRow[];
+}
+
+export function getRecentTweetsByHandle(handle: string, sinceDays: number = 7): CTTweetRow[] {
+  return getDb()
+    .prepare(
+      `SELECT handle, name, text, sentiment, topics, likes, retweets, replies, tweet_url, tweeted_at
+       FROM ct_tweets
+       WHERE handle = ? AND fetched_at >= datetime('now', ?)
+       ORDER BY tweeted_at DESC`,
+    )
+    .all(handle, `-${sinceDays} days`) as CTTweetRow[];
 }
 
 export function closeDb(): void {
