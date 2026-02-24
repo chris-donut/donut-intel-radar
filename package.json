@@ -1,0 +1,19 @@
+{
+  "name": "donut-intel-radar",
+  "version": "0.1.0",
+  "description": "Competitor & market intelligence radar for Donut",
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "scan": "bun run src/index.ts --once"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "node-cron": "^3.0.3"
+  },
+  "devDependencies": {
+    "@types/node-cron": "^3.0.11",
+    "typescript": "^5.7.0"
+  }
+}
