@@ -33,29 +33,70 @@ export interface Competitor {
 }
 
 export const competitors: Competitor[] = [
+  // === Direct Trading Terminal Competitors (closed-source, minimal GitHub) ===
   {
     name: "GMGN",
-    githubOrg: "gmgn-ai",
-    description: "Solana trading terminal",
-  },
-  {
-    name: "Photon",
-    githubOrg: "photon-sol",
-    description: "Solana trading",
-  },
-  {
-    name: "BullX",
-    githubOrg: "bullx-io",
-    description: "Multi-chain trading",
-  },
-  {
-    name: "Axiom",
-    githubOrg: "axiom-xyz",
-    description: "DeFi aggregator",
+    githubOrg: "GMGNAI",
+    description: "Solana meme coin trading terminal",
   },
   {
     name: "Defined.fi",
-    githubOrg: "defined-fi",
-    description: "Token analytics",
+    githubOrg: "definedfi",
+    description: "Token analytics & DEX data",
+    repoNames: ["sdk"],
+  },
+  // === Solana DeFi Protocols (open-source, active GitHub) ===
+  {
+    name: "Jupiter",
+    githubOrg: "jup-ag",
+    description: "Solana DEX aggregator - 167 repos",
+    repoNames: ["jupiter-quote-api-node", "jupiter-swap-api-client", "token-list", "metis-binary"],
+  },
+  {
+    name: "Raydium",
+    githubOrg: "raydium-io",
+    description: "Solana AMM - largest by volume",
+    repoNames: ["raydium-sdk-V2", "raydium-clmm", "raydium-amm"],
+  },
+  {
+    name: "Drift",
+    githubOrg: "drift-labs",
+    description: "Solana perpetuals DEX - open source",
+    repoNames: ["protocol-v2", "keeper-bots-v2", "driftpy"],
+  },
+  {
+    name: "Helius",
+    githubOrg: "helius-labs",
+    description: "Solana RPC & data infrastructure",
+    repoNames: ["helius-sdk", "helius-rust-sdk", "atlas-txn-sender", "xray"],
+  },
+  {
+    name: "Meteora",
+    githubOrg: "MeteoraAg",
+    description: "Dynamic liquidity AMM - pump.fun migrations",
+    repoNames: ["dlmm-sdk", "damm-v2", "dynamic-bonding-curve"],
+  },
+  {
+    name: "Jito",
+    githubOrg: "jito-foundation",
+    description: "MEV & validator infrastructure",
+    repoNames: ["jito-solana", "geyser-grpc-plugin", "jito-relayer"],
+  },
+  {
+    name: "Orca",
+    githubOrg: "orca-so",
+    description: "Concentrated liquidity DEX",
+    repoNames: ["whirlpools", "whirlpool-tx-replayer"],
+  },
+  {
+    name: "Pump.fun",
+    githubOrg: "pump-fun",
+    description: "Token launch platform",
+    repoNames: ["pump-public-docs"],
+  },
+  {
+    name: "Birdeye",
+    githubOrg: "birdeye-so",
+    description: "Token analytics & charts",
   },
 ];
