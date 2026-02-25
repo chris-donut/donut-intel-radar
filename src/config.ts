@@ -45,6 +45,19 @@ export const competitors: Competitor[] = [
     description: "Token analytics & DEX data",
     repoNames: ["sdk"],
   },
+  // === AI Trading / Financial Agent Competitors ===
+  {
+    name: "NoFx AI",
+    githubOrg: "NoFxAiOS",
+    description: "Open Source AI Trading OS - multi-AI, multi-exchange (10.6k stars)",
+    repoNames: ["nofx", "nofx-skills", "FinBench"],
+  },
+  {
+    name: "Dexter (virattt)",
+    githubOrg: "virattt",
+    description: "AI financial research agent (16.4k stars) + AI Hedge Fund (45.9k stars)",
+    repoNames: ["dexter", "ai-hedge-fund", "ai-financial-agent", "financial-agent-ui"],
+  },
   // === Solana DeFi Protocols (open-source, active GitHub) ===
   {
     name: "Jupiter",
